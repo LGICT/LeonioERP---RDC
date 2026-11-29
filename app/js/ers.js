@@ -40,7 +40,9 @@ function ersThumb(itemNo, co, size = '') {
 /* ---------- helpers ---------- */
 const ersDeptDim = co => { const d = M(co).dimensions.find(x => U(x.code) === 'DEPT') || M(co).dimensions.find(x => /depart/i.test(x.name || '')); return d ? d.code : ''; };
 const ersDepts = co => { const dim = ersDeptDim(co); return M(co).dimValues.filter(v => v.dim === dim && (!v.type || v.type === 'Standard')).map(v => [v.code, `${v.code} – ${v.name || ''}`]); };
-const ersCost = (co, no) => r4(avgCost(co, no) || num((itemOf(no, co) || {}).unitCost));
+/* estimated cost: moving average of the stock, else the item card's unit cost, else the last purchase price (v0.28); 0 = not yet known */
+const ersCost = (co, no) => r4(avgCost(co, no) || num((itemOf(no, co) || {}).unitCost) || (typeof lastPurchasePrice === 'function' ? (lastPurchasePrice(co, no) || {}).unit || 0 : 0));
+const ersCostTxt = (co, no, uom) => { const c = ersCost(co, no); return c ? `₱${money(c)}${uom ? ' / ' + esc(uom) : ''}` : '<span class="muted">price not yet known</span>'; };
 /* Issuance expense account per Gen. Prod. Posting Group: the Issuance Accounts setup first, else the Inventory Adjmt. Account of General
    Posting Setup when it is a real expense account (in the imported Mining setup it is blank for most groups, and equals the inventory account for fuel). */
 function ersSetupAcc(co, prod) {
@@ -293,7 +295,7 @@ function ersBindSearch() {
   const show = () => {
     const buy = ERQ.kind === 'purchase', res = ersSearch(ERQ.company, inp.value, ERQ.location, 30, ERQ.kind);
     box.hidden = !inp.value.trim();
-    box.innerHTML = res.length ? res.map(i => `<button type="button" data-no="${esc(i.no)}">${ersThumb(i.no, ERQ.company, 'sm')}<span><b>${esc(i.description)}</b><small>${esc(i.no)} · ${esc(ersCatName(i.category, ERQ.company))} · ₱${money(ersCost(ERQ.company, i.no))} / ${esc(i.uom)} · ${i.type === 'Inventory' ? `${qtyf(ersStock(ERQ.company, i.no, ERQ.location))} in stock` : esc(i.type)}</small></span></button>`).join('')
+    box.innerHTML = res.length ? res.map(i => `<button type="button" data-no="${esc(i.no)}">${ersThumb(i.no, ERQ.company, 'sm')}<span><b>${esc(i.description)}</b><small>${esc(i.no)} · ${esc(ersCatName(i.category, ERQ.company))} · ${ersCostTxt(ERQ.company, i.no, i.uom)} · ${i.type === 'Inventory' ? `${qtyf(ersStock(ERQ.company, i.no, ERQ.location))} in stock` : esc(i.type)}</small></span></button>`).join('')
       : `<div style="padding:12px" class="muted small">${inp.value.trim().length < 2 ? 'Type at least 2 letters.' : buy ? 'No item matches. If it is not in the item list yet, ask Supply Chain to create the item first.' : 'No stock item matches. Not kept in the warehouse? Choose "Purchase something" at the top.'}</div>`;
   };
   inp.addEventListener('input', show);
@@ -565,7 +567,7 @@ function ersCatGrid(list, canPhoto) {
   const co = S.company;
   return `<div class="cat-grid">${list.slice(0, ERS_CAT.n).map(i => { const q = ersStock(co, i.no, ERS_CAT.loc), st = q <= 0 ? 'Out of Stock' : 'In Stock', has = (DB.itemPhotos || {})[ersPhotoKey(co, i.no)];
     return `<div class="cat-card"><div class="row" style="justify-content:flex-start;gap:12px">${ersThumb(i.no, co, 'lg')}<div style="min-width:0"><div class="nm">${esc(i.description)}</div><div class="code">${esc(i.no)}</div><div class="small muted">${esc(ersCatName(i.category, co))}</div></div></div>
-      <div class="row"><span>${badge(st)}</span><span class="small"><b>${qtyf(q)}</b> ${esc(i.uom)}</span></div><div class="row"><span class="small muted">Est. cost</span><b>₱${money(ersCost(co, i.no))}</b></div>
+      <div class="row"><span>${badge(st)}</span><span class="small"><b>${qtyf(q)}</b> ${esc(i.uom)}</span></div><div class="row"><span class="small muted">Est. cost</span><b>${ersCostTxt(co, i.no)}</b></div>
       <div class="row"><button class="btn sm primary" onclick="ERQ=(ERQ&&!ERQ.id&&ERQ.company===S.company)?ERQ:ersNewReq();ersAddLine('${esc(i.no)}',true);toast('Added to your new request.');">+ Request</button>
       ${canPhoto ? `<span style="display:flex;gap:6px"><label class="btn sm ghost" style="cursor:pointer">${has ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" hidden onchange="ersPhoto('${esc(i.no)}',this)"></label>${has ? `<button class="btn sm danger ghost" onclick="ersPhoto('${esc(i.no)}',null)">Remove</button>` : ''}</span>` : ''}</div></div>`; }).join('')}</div>
     ${list.length > ERS_CAT.n ? `<div style="text-align:center;margin-top:14px"><button class="btn" onclick="ERS_CAT.n+=60;ersCatRedraw()">Show more (${(list.length - ERS_CAT.n).toLocaleString()} left)</button></div>` : list.length ? '' : '<div class="card muted">No items match.</div>'}`;
