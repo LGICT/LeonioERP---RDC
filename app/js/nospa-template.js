@@ -6,7 +6,7 @@
    the final price from the Certificate of Quality) · V Independent Surveyor and Umpire · VI Seller and buyer accounts,
    Deposit 1 on a fixed date, Deposit 2 three working days after the Notice of Confirmed Laycan, Provisional Payment three
    working days after the first day of loading, final payment, 9% p.a. late payment penalty · VII Notice of laycan,
-   vessel nomination, loading rate, demurrage and dispatch · VIII–XIX standard clauses.
+   vessel nomination, loading rate, demurrage and dispatch · VIII–XX standard clauses.
    Prints the contract in the template's wording with the contract's values, and Annex A (Notice of Confirmed Laycan).
    Seller details (name, address, signatory, contact, witness, bank address, SWIFT) are kept per company in settings. */
 
@@ -106,7 +106,8 @@ function ncFinalCard(d) {
     ${p ? `<div class="kvlist" style="margin-top:8px"><div><span>Base price</span><b>${esc(d.currency)} ${money(d.price)}</b></div><div><span>Nickel adjustment</span><b>${p.niAdj >= 0 ? '+' : ''}${money(p.niAdj)}</b></div><div><span>Moisture adjustment</span><b>${p.moAdj >= 0 ? '+' : ''}${money(p.moAdj)}</b></div>
       <div><span>Adjusted price / WMT</span><b style="color:var(--primary)">${esc(d.currency)} ${money(p.adj)}</b></div><div><span>Adjusted price × weight</span><b>${money(gross)}</b></div><div><span>+ Surveyor costs</span><b>${money(num(f.surveyorCost))}</b></div>
       <div><span>− Deposits and provisional</span><b>${money(depTot)}</b></div><div><span>Final payment ${bal < 0 ? '(refund to buyer)' : ''}</span><b class="${bal < 0 ? 'bad' : ''}">${esc(d.currency)} ${money(bal)}</b></div></div>` : '<p class="small muted" style="margin:8px 0 0">Enter the COQ and COW results to calculate the final price.</p>'}
-    ${ed ? `<button class="btn sm primary" style="margin-top:8px" onclick="ncFinalSave()">Calculate and save</button>` : ''}<p class="small muted" style="margin:6px 0 0">Clause IV.b: ±${esc(d.niAdjRate)} USD per 0.01% Ni, ∓${esc(d.moistAdjRate)} USD per 1% moisture, from the target spec; 2 decimals. The Sales Order then uses the adjusted price and the COW weight.</p></div>`;
+    ${ed ? `<button class="btn sm primary" style="margin-top:8px" onclick="ncFinalSave()">Calculate and save</button>` : ''}<p class="small muted" style="margin:6px 0 0">Clause IV.b: ±${esc(d.niAdjRate)} USD per 0.01% Ni, ∓${esc(d.moistAdjRate)} USD per 1% moisture, from the target spec; 2 decimals. The Sales Order then uses the adjusted price and the COW weight${num(f.surveyorCost) > 0 ? (ncSeller(d.company).surveyorAcc ? ', plus a line for the surveyor costs' : '') : ''}.</p>
+    ${num(f.surveyorCost) > 0 && !ncSeller(d.company).surveyorAcc ? `<div class="alertbox warn" style="margin-top:8px"><span>⚠</span><div><b>Surveyor costs need a G/L account</b>Set "G/L account for surveyor costs" in the seller details (Accounting decides which account), so the Sales Order bills them to the buyer.</div></div>` : ''}</div>`;
 }
 async function ncFinalSave() {
   const v = { ni: num($('#fc_ni').value), moist: num($('#fc_moist').value), cow: num($('#fc_cow').value), surveyorCost: num($('#fc_sc').value) };
@@ -117,10 +118,22 @@ async function ncFinalSave() {
 }
 const _ncMakeSO_t = ncMakeSO;
 ncMakeSO = async function () {
-  const id = NC && NC.id; await _ncMakeSO_t();
+  const id = NC && NC.id, c0 = DB.docs.find(x => x.id === id);
+  if (c0 && ncSOOf(c0)) return _ncMakeSO_t();   // already has one: let the original refuse it, change nothing
+  if (c0 && c0.loadedAt && !c0.finalCalc && !confirm('The final price from the COQ / COW has not been calculated yet.\n\nThe Sales Order will use the base price and the loaded weight, and surveyor costs will not be on it. Create it anyway?')) return;
+  await _ncMakeSO_t();
   const c = DB.docs.find(x => x.id === id), so = c && ncSOOf(c); if (!so || !c.finalCalc || so.status !== 'Draft') return;
-  await commit(() => { const s = DB.docs.find(x => x.id === so.id), f = c.finalCalc; s.lines[0].price = f.adjPrice; s.lines[0].qty = f.cow;
-    s.remarks = `${s.remarks} Final price per COQ: Ni ${f.ni}%, moisture ${f.moist}% → USD ${money(f.adjPrice)}/WMT. Surveyor costs USD ${money(f.surveyorCost)} for the buyer's account (clause V.a).`; }, '', c.no);
+  const f = c.finalCalc, acc = ncSeller(c.company).surveyorAcc, sc = num(f.surveyorCost), cur = c.currency || 'USD';
+  await commit(() => {
+    const s = DB.docs.find(x => x.id === so.id); s.lines[0].price = f.adjPrice; s.lines[0].qty = f.cow;
+    let note = '';
+    if (sc > 0 && acc) {   // clause VI.d: the final invoice includes the Independent Surveyor costs advanced by the seller
+      const l = { type: 'G/L Account', no: acc, qty: 1 }; lineDefaults(s, l); l.price = sc; l.description = `Independent Surveyor costs for the buyer's account (clause V.a)`; s.lines.push(l);
+      note = ` Surveyor costs ${cur} ${money(sc)} billed on line 2 (clause V.a, VI.d).`;
+    } else if (sc > 0) note = ` Surveyor costs ${cur} ${money(sc)} are NOT on this order: no G/L account for surveyor costs is set in the NOSPA seller details. Add a G/L Account line before releasing.`;
+    s.remarks = `${s.remarks} Final price per COQ: Ni ${f.ni}%, moisture ${f.moist}% → ${cur} ${money(f.adjPrice)}/WMT.${note}`;
+  }, sc > 0 && acc ? `Sales Order ${so.no}: final price and surveyor costs from the COQ / COW` : '', c.no);
+  if (sc > 0 && !acc) toast('Surveyor costs are not on the Sales Order: set "G/L account for surveyor costs" in the NOSPA seller details, then add the line.', 'err');
   if (location.hash.startsWith('#/doc/SO/')) render();
 };
 
@@ -179,7 +192,8 @@ ncSteps = function (d) {
 function ncSellerSettings() {
   const co = NC ? NC.company : S.company, s = ncSeller(co);
   const F = [['name', 'Registered name', 'w2'], ['shortName', 'Name in the signature block'], ['address', 'Address', 'w3'], ['signatory', 'Authorized signatory'], ['signatoryTitle', 'Title'], ['contact', 'Contact person'], ['contactTitle', 'Title'], ['email', 'Email'], ['mobile', 'Mobile'],
-    ['witness', 'Witness'], ['witnessTitle', 'Witness title'], ['notaryCity', 'Notarised in (city)'], ['bankAcctName', 'Bank account name'], ['bankAcctNo', 'Bank account no.'], ['bankName', 'Bank'], ['bankAddress', 'Bank address', 'w2'], ['swift', 'SWIFT code'], ['prefix', 'Contract no. prefix']].map(([k, l, w]) => ({ k, l, w }));
+    ['witness', 'Witness'], ['witnessTitle', 'Witness title'], ['notaryCity', 'Notarised in (city)'], ['bankAcctName', 'Bank account name'], ['bankAcctNo', 'Bank account no.'], ['bankName', 'Bank'], ['bankAddress', 'Bank address', 'w2'], ['swift', 'SWIFT code'], ['prefix', 'Contract no. prefix']].map(([k, l, w]) => ({ k, l, w }))
+    .concat([{ k: 'surveyorAcc', l: 'G/L account for surveyor costs billed to the buyer', t: 'ref', ref: 'accounts', w: 'w2' }]);
   modal(`Seller details on the NOSPA – ${co}`, `<div class="form-grid">${F.map(f => fieldHtml(f, s[f.k], 'ss')).join('')}</div>`, async () => {
     const v = readForm(F, 'ss'); const ok = await commit(() => { if (!ncCanEdit()) fail('Only the Commercial Manager or System Admin can change the seller details.'); DB.settings.nospaSeller = DB.settings.nospaSeller || {}; DB.settings.nospaSeller[co] = v; }, 'Changed NOSPA seller details', co);
     if (ok !== false) render(); else return false;
@@ -294,7 +308,7 @@ function ncPrint(id) {
   <h2>XVII. GOVERNING LAWS</h2><p>This Contract shall be governed by the laws of the Republic of the Philippines.</p>
   <h2>XVIII. NOTICES</h2><p>All notices, demands and other communications required hereunder shall be made in writing and shall be deemed to have been duly given and served if delivered and received in the addresses and email addresses in Clause I of this Contract.</p><p>Each Party may change contact details provided written notice have been duly given or served to the other party, otherwise such notices, demands and other communications set to the address and/or email address herein stated to either Party shall be deemed still to be its official address and/or email address.</p>
   <h2>XIX. ENTIRE AGREEMENT</h2><p>All the Annexes referred to above shall be made integral parts of this Contract. This Contract, including the annexes, constitutes the entire Contract between the Seller and Buyer hereto with respect to the subject matter hereof and to such extent supersedes all prior or contemporaneous communications or contracts with regard to the subject matter hereof. Any conflict between this Contract and any of annexes, this Contract shall prevail, unless expressed in writing through a mutually agreed later dated document signed by both parties.</p>
-  <h2>XIX. COUNTERPARTS</h2><p>This Contract has been signed in more than one copy and each copy shall be deemed as original when signed by authorized representatives of the Parties.</p>
+  <h2>XX. COUNTERPARTS</h2><p>This Contract has been signed in more than one copy and each copy shall be deemed as original when signed by authorized representatives of the Parties.</p>
   <p>IN WITNESS WHEREOF, the parties hereto have caused this Contract to be signed in their respective names by their duly authorized representatives.</p><p>Entered this ___ day of ____, ${(d.date || today()).slice(0, 4)}.</p>
   <div class="sig"><div>The Seller<br>For and on Behalf of<br><b>${esc(s.shortName)}</b><div class="line"><b>${esc(String(s.signatory || '').replace(/^Mr\.\s*/, '').toUpperCase())}</b><br>${esc(s.signatoryTitle)}</div>Date:</div>
     <div>The Buyer<br>For and on Behalf of:<br><b>${V(cu.name)}</b><div class="line"><b>${V(String(d.buyerSignatory || '').toUpperCase())}</b><br>${V(d.buyerSignatoryTitle)}</div>Date:</div></div>
