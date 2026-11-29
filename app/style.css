@@ -122,6 +122,8 @@ table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
 .s-approved, .s-forrelease, .s-open { background: #eaf1fe; color: var(--primary); }
 .s-posted, .s-completed, .s-received, .s-active, .s-released, .s-instock, .s-withinbudget { background: var(--okbg); color: var(--ok); }
 .s-rejected, .s-cancelled, .s-disposed, .s-notselected, .s-voided, .s-outofstock, .s-overbudget, .s-critical { background: var(--badbg); color: var(--bad); }
+.s-locked { background: var(--badbg); color: var(--bad); }
+.s-inactive { background: #eef0f4; color: #6b7280; }
 .s-partiallyreceived, .s-partiallyreleased, .s-shipped, .s-ordered, .s-returned { background: var(--violetbg); color: var(--violet); }
 .chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 16px; padding: 3px 10px; margin: 2px; background: #fff; }
 
