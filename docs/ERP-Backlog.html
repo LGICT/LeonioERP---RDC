@@ -167,8 +167,8 @@ section.card > p { margin: 0; color: var(--muted); font-size: 13px; }
     { h: 'Other gaps from your current processes', p: 'Not in the build order yet. I suggest fuel first, since LAMI is the pilot.', items: [
       ['plan', 'Fuel: issue per equipment, daily tank reading, reorder alert at 80,000 L', 'Replaces the Daily Fuel Monitoring Excel.', ['Gap 19', 'Decision 15']],
       ['plan', 'Non-commercial (TOY) ore tracked at zero cost', 'Cost added when reclassified to commercial.', ['Gap 22', 'Decision 16']],
-      ['plan', '3-way match check on Purchase Invoices', 'PO vs receipt vs invoice, with a tolerance.', ['Gap 11']],
-      ['plan', 'Purchase Return Order and return shipment', 'Warn after 7 days, allow with a reason.', ['Gap 10', 'Decision 13']],
+      ['done', '3-way match check on Purchase Invoices', 'Built in v0.24: each invoice line from a PO receipt checked against the PO price and the quantity received and not yet invoiced; tolerance per company (default: price 1% above the PO, quantity 0%). Outside tolerance the invoice cannot be sent or posted until corrected or the variance is accepted with a reason by someone who may approve invoices.', ['Gap 11']],
+      ['plan', 'Purchase Return Order and return shipment', 'The 7-day rule is built in v0.24 (decision 13): a return of an item received more than 7 days earlier shows a warning and needs a reason before it is sent or posted. Still to do: a Return Order that ships the goods back before the credit memo, with a return slip.', ['Gap 10', 'Decision 13']],
       ['plan', 'Attachments', 'Scanned DR/SI on receipts, contracts on POs, documents on requests (ERS also lacked this).', ['Gap 7', 'Gap 6']],
       ['plan', 'Service contracts on the PO', 'Contract file and notarization date.', ['Gap 6']],
       ['plan', 'Transmittal and gate pass printout from Transfer Orders', 'For Lambert/Alabang to mine transfers.', ['Gap 9', 'Decision 18']],
