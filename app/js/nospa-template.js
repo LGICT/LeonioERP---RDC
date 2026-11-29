@@ -193,7 +193,7 @@ function ncSellerSettings() {
   const co = NC ? NC.company : S.company, s = ncSeller(co);
   const F = [['name', 'Registered name', 'w2'], ['shortName', 'Name in the signature block'], ['address', 'Address', 'w3'], ['signatory', 'Authorized signatory'], ['signatoryTitle', 'Title'], ['contact', 'Contact person'], ['contactTitle', 'Title'], ['email', 'Email'], ['mobile', 'Mobile'],
     ['witness', 'Witness'], ['witnessTitle', 'Witness title'], ['notaryCity', 'Notarised in (city)'], ['bankAcctName', 'Bank account name'], ['bankAcctNo', 'Bank account no.'], ['bankName', 'Bank'], ['bankAddress', 'Bank address', 'w2'], ['swift', 'SWIFT code'], ['prefix', 'Contract no. prefix']].map(([k, l, w]) => ({ k, l, w }))
-    .concat([{ k: 'surveyorAcc', l: 'G/L account for surveyor costs billed to the buyer', t: 'ref', ref: 'accounts', w: 'w2' }]);
+    .concat([{ k: 'surveyorAcc', l: 'G/L account for surveyor costs billed to the buyer', t: 'ref', ref: 'accounts', w: 'w2' }, { k: 'demurrageAcc', l: 'G/L account for demurrage invoiced to the buyer', t: 'ref', ref: 'accounts', w: 'w2' }, { k: 'dispatchAcc', l: 'G/L account for despatch credited to the buyer', t: 'ref', ref: 'accounts', w: 'w2' }]);
   modal(`Seller details on the NOSPA – ${co}`, `<div class="form-grid">${F.map(f => fieldHtml(f, s[f.k], 'ss')).join('')}</div>`, async () => {
     const v = readForm(F, 'ss'); const ok = await commit(() => { if (!ncCanEdit()) fail('Only the Commercial Manager or System Admin can change the seller details.'); DB.settings.nospaSeller = DB.settings.nospaSeller || {}; DB.settings.nospaSeller[co] = v; }, 'Changed NOSPA seller details', co);
     if (ok !== false) render(); else return false;
