@@ -163,19 +163,25 @@ const INVS = { loc: '', st: '' };
 function invStatusRows(co) {
   const items = M(co).items.filter(i => (i.type || 'Inventory') === 'Inventory'), byKey = new Map();
   for (const e of DB.itemLedger.filter(e => e.company === co)) { const k = e.item + '|' + e.location; byKey.set(k, r4((byKey.get(k) || 0) + num(e.qty))); }
-  const onOrder = new Map(), requested = new Map();
+  /* open quantities per item and location (PO / MR header location) and per item */
+  const onOrder = new Map(), requested = new Map(), add = (m, k, q) => m.set(k, r4((m.get(k) || 0) + q));
   for (const d of DB.docs.filter(d => d.company === co && d.type === 'PO' && !['Draft', 'Cancelled', 'Rejected', 'Received', 'Closed'].includes(d.status)))
-    for (const l of d.lines || []) if (l.type !== 'G/L Account' && l.no) onOrder.set(l.no, r4((onOrder.get(l.no) || 0) + Math.max(0, num(l.qty) - num(l.qtyReceived))));
+    for (const l of d.lines || []) if (l.type !== 'G/L Account' && l.no) { const q = Math.max(0, num(l.qty) - num(l.qtyReceived)); add(onOrder, l.no, q); add(onOrder, l.no + '|' + (d.location || ''), q); }
   for (const d of DB.docs.filter(d => d.company === co && d.type === 'MR' && !['Draft', 'Released', 'Rejected', 'Cancelled', 'Closed'].includes(d.status)))
-    for (const l of d.lines || []) { const no = l.item || l.no; if (no) requested.set(no, r4((requested.get(no) || 0) + Math.max(0, num(l.qty) - num(l.issuedQty)))); }
-  const out = [];
+    for (const l of d.lines || []) { const no = l.item || l.no; if (no) { const q = Math.max(0, num(l.qty) - num(l.issuedQty)); add(requested, no, q); add(requested, no + '|' + (d.location || ''), q); } }
+  const levels = typeof stockLevelsFor === 'function' ? stockLevelsFor(co) : new Map();
+  const out = [], stOf = (q, min) => !min ? 'No minimum set' : q < min ? 'Below minimum' : q < min * 1.2 ? 'Near minimum' : 'OK';
   for (const it of items) {
-    const locs = [...byKey.keys()].filter(k => k.startsWith(it.no + '|')).map(k => k.split('|')[1]);
-    const total = r4(sum(locs, l => byKey.get(it.no + '|' + l))), min = num(it.reorderPoint), oo = onOrder.get(it.no) || 0, rq = requested.get(it.no) || 0;
-    if (!locs.length && !min && !oo && !rq) continue;
-    const st = !min ? 'No minimum set' : total < min ? 'Below minimum' : total + 0 < min * 1.2 ? 'Near minimum' : 'OK';
-    const per = locs.length ? locs : [''];
-    for (const l of per) out.push({ item: it.no, desc: it.description || '', uom: it.uom || '', loc: l, qty: l ? byKey.get(it.no + '|' + l) : 0, total, min, short: min ? r4(Math.max(0, min - total)) : 0, onOrder: oo, requested: rq, available: r4(total - rq), st });
+    const locs = [...new Set([...byKey.keys()].filter(k => k.startsWith(it.no + '|')).map(k => k.split('|')[1]).concat([...levels.keys()].filter(k => k.startsWith(it.no + '|')).map(k => k.split('|')[1])))];
+    const total = r4(sum(locs, l => byKey.get(it.no + '|' + l) || 0)), itemMin = num(it.reorderPoint);
+    if (!locs.length && !itemMin && !onOrder.get(it.no) && !requested.get(it.no)) continue;
+    for (const l of (locs.length ? locs : [''])) {
+      const lv = levels.get(it.no + '|' + l), here = l ? (byKey.get(it.no + '|' + l) || 0) : 0;
+      if (lv) { const oo = onOrder.get(it.no + '|' + l) || 0; out.push({ item: it.no, desc: it.description || '', uom: it.uom || '', loc: l, qty: here, total, min: num(lv.min), scope: 'location', short: r4(Math.max(0, num(lv.min) - here)), onOrder: oo, requested: requested.get(it.no + '|' + l) || 0,
+        suggest: here < num(lv.min) ? r4(num(lv.reorderQty) || Math.max(0, num(lv.min) - here - oo)) : 0, vendor: lv.vendor || '', st: stOf(here, num(lv.min)) }); }
+      else out.push({ item: it.no, desc: it.description || '', uom: it.uom || '', loc: l, qty: here, total, min: itemMin, scope: itemMin ? 'company' : '', short: itemMin ? r4(Math.max(0, itemMin - total)) : 0, onOrder: onOrder.get(it.no) || 0, requested: requested.get(it.no) || 0,
+        suggest: itemMin && total < itemMin ? r4(Math.max(0, itemMin - total - (onOrder.get(it.no) || 0))) : 0, vendor: '', st: stOf(total, itemMin) });
+    }
   }
   const rank = { 'Below minimum': 0, 'Near minimum': 1, 'OK': 2, 'No minimum set': 3 };
   return out.sort((a, b) => rank[a.st] - rank[b.st] || a.item.localeCompare(b.item) || a.loc.localeCompare(b.loc));
@@ -183,14 +189,15 @@ function invStatusRows(co) {
 REPORTS.invstatus = function () {
   const co = RF.company === 'ALL' ? S.company : RF.company, all = invStatusRows(co), locs = [...new Set(all.map(r => r.loc).filter(Boolean))].sort();
   const rows = all.filter(r => (!INVS.loc || r.loc === INVS.loc) && (!INVS.st || r.st === INVS.st)), n = s => new Set(all.filter(r => r.st === s).map(r => r.item)).size;
-  return pageHead('Inventory Status', `Stock of ${esc(companyName(co))} against the reorder point on each item card (Reorder Point). Total on hand is for all locations of the company; below-minimum items first. A minimum per location will come with the backlog item "Reorder level and low-stock alert".`) + filterBar({}) +
+  return pageHead('Inventory Status', `Stock of ${esc(companyName(co))} against the minimum: per location where one is set under <a href="#/list/stockLevels">Stock Levels</a> (stock at that location), otherwise the Reorder Point on the item card (total of all locations). Below-minimum first.`, '<a class="btn" href="#/list/stockLevels">Stock Levels</a>') + filterBar({}) +
     `<div class="tiles">${[['Below minimum', 'bad'], ['Near minimum', ''], ['OK', ''], ['No minimum set', '']].map(([s]) => `<a class="tile" href="#/report/invstatus" onclick="INVS.st=INVS.st==='${s}'?'':'${s}';render();return false" style="${INVS.st === s ? 'outline:2px solid var(--primary)' : ''}"><span>${s}</span><b>${n(s)}</b><small>items</small></a>`).join('')}</div>
     <div class="card filters"><div class="form-grid"><label class="fld"><span>Location</span><select onchange="INVS.loc=this.value;render()">${optionsHtml(locs.map(l => [l, l]), INVS.loc, false).replace(/^/, '<option value="">All locations</option>')}</select></label>
       <label class="fld"><span>Status</span><select onchange="INVS.st=this.value;render()">${optionsHtml(['Below minimum', 'Near minimum', 'OK', 'No minimum set'].map(s => [s, s]), INVS.st, false).replace(/^/, '<option value="">All</option>')}</select></label></div></div>
     <div class="card">${dataTable('invstatus', [{ l: 'Item No.', k: 'item' }, { l: 'Description', k: 'desc' }, { l: 'Location', k: 'loc' }, { l: 'On hand here', k: 'qty', f: 'qty' }, { l: 'Total on hand', k: 'total', f: 'qty' }, { l: 'UoM', k: 'uom' },
-      { l: 'Reorder point', v: r => r.min || '', num: 1 }, { l: 'Short by', v: r => r.short || '', num: 1 }, { l: 'On order (PO)', v: r => r.onOrder || '', num: 1 }, { l: 'Requested (open MR)', v: r => r.requested || '', num: 1 }, { l: 'Status', v: r => r.st, html: r => badge(r.st) }], rows,
+      { l: 'Minimum', v: r => r.min || '', num: 1 }, { l: 'Applies to', v: r => r.scope === 'location' ? 'this location' : r.scope === 'company' ? 'all locations' : '' }, { l: 'Short by', v: r => r.short || '', num: 1 }, { l: 'On order (PO)', v: r => r.onOrder || '', num: 1 }, { l: 'Requested (open MR)', v: r => r.requested || '', num: 1 },
+      { l: 'Suggested order', v: r => r.suggest || '', num: 1 }, { l: 'Preferred vendor', v: r => r.vendor ? `${r.vendor} ${(vendorOf(r.vendor, co) || {}).name || ''}` : '' }, { l: 'Status', v: r => r.st, html: r => badge(r.st) }], rows,
       { title: 'Inventory status', link: r => `#/card/items/${encodeURIComponent(r.item)}` })}</div>
-    <p class="small muted">"Near minimum" = less than 20% above the reorder point. On order = open purchase orders not yet received. Requested = open material requests not yet released.</p>`;
+    <p class="small muted">"Near minimum" = less than 20% above the minimum. On order = open purchase orders not yet received; Requested = open material requests not yet released (per location where the minimum is per location). Suggested order = the reorder quantity on the stock level, else what brings the stock back to the minimum after what is on order.</p>`;
 };
 
 /* menu */
