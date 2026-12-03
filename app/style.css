@@ -331,3 +331,6 @@ body.vp-mode #main { background: #f3f6fb; }
 .vp-tabs a.on { background: #fff; border: 1px solid #d5dce8; border-bottom-color: #fff; margin-bottom: -1px; color: var(--primary); }
 .vp-login { max-width: 400px; margin: 60px auto; }
 .vp-pay { border: 1px solid #e3e8f0; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+/* notifications bell (v0.41) */
+.bell { position: relative; background: none; border: 1px solid var(--line, #d5dce8); border-radius: 10px; padding: 4px 9px; font-size: 16px; cursor: pointer; line-height: 1.2; }
+.bell .nbadge { position: absolute; top: -6px; right: -6px; }
