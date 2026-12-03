@@ -181,6 +181,8 @@ async function migrate() {
 }
 (async function init() {
   try {
+    // wait until every script is loaded: the modules after main.js add their own data upgrades (permMigrate)
+    if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
     await loadDB();
     await migrate();
     if (!DB.companies.find(c => c.code === S.company)) S.company = DB.companies[0].code;

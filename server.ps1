@@ -17,6 +17,16 @@ $mime = @{
   '.css'  = 'text/css; charset=utf-8';  '.json' = 'application/json; charset=utf-8'
   '.svg'  = 'image/svg+xml'; '.png' = 'image/png'; '.ico' = 'image/x-icon'
 }
+# Attachments (scanned DR / SI, contracts, supporting papers): stored as files in .\data\files, never deleted by the app
+$FilesDir = Join-Path $DataDir 'files'
+New-Item -ItemType Directory -Force -Path $FilesDir | Out-Null
+$FileMax  = 15MB
+$fileMime = @{
+  '.pdf' = 'application/pdf'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.gif' = 'image/gif'; '.webp' = 'image/webp'
+  '.tif' = 'image/tiff'; '.tiff' = 'image/tiff'; '.xlsx' = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; '.xls' = 'application/vnd.ms-excel'
+  '.docx' = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'; '.doc' = 'application/msword'; '.csv' = 'text/csv'; '.txt' = 'text/plain'
+  '.eml' = 'message/rfc822'; '.msg' = 'application/vnd.ms-outlook'; '.zip' = 'application/zip'
+}
 
 # Start listener (try the next ports if 8080 is busy)
 $listener = $null
@@ -95,6 +105,32 @@ while ($listener.IsListening) {
         }
       }
       else { Send-Text $res 405 'Method not allowed' }
+    }
+    elseif ($path -eq '/api/files' -and $req.HttpMethod -eq 'POST') {
+      # upload: raw body, file name in ?name=; answers {"id":..,"name":..,"size":..}
+      $name = [IO.Path]::GetFileName([string]$req.QueryString['name'])
+      $ext = [IO.Path]::GetExtension($name).ToLower()
+      if (-not $name -or -not $fileMime.ContainsKey($ext)) { Send-Text $res 415 "File type $ext is not accepted. Use PDF, images, Office files, CSV, text, e-mail or ZIP."; continue }
+      if ($req.ContentLength64 -gt $FileMax) { Send-Text $res 413 'The file is larger than 15 MB.'; continue }
+      $ms = New-Object IO.MemoryStream; $req.InputStream.CopyTo($ms); $bytes = $ms.ToArray(); $ms.Dispose()
+      if ($bytes.Length -eq 0 -or $bytes.Length -gt $FileMax) { Send-Text $res 413 'The file is empty or larger than 15 MB.'; continue }
+      $id = [guid]::NewGuid().ToString('N')
+      [IO.File]::WriteAllBytes((Join-Path $FilesDir "$id$ext"), $bytes)
+      $safe = $name.Replace('\', '\\').Replace('"', '\"')
+      Send-Bytes $res 200 ($utf8.GetBytes("{""id"":""$id$ext"",""name"":""$safe"",""size"":$($bytes.Length)}")) 'application/json; charset=utf-8'
+    }
+    elseif ($path -like '/api/files/*' -and $req.HttpMethod -eq 'GET') {
+      $fid = $path.Substring(11)
+      if ($fid -notmatch '^[0-9a-f]{32}\.[a-z0-9]{2,5}$') { Send-Text $res 400 'Bad file id'; continue }
+      $full = Join-Path $FilesDir $fid
+      if (-not (Test-Path $full -PathType Leaf)) { Send-Text $res 404 'File not found'; continue }
+      $ext = [IO.Path]::GetExtension($full).ToLower()
+      $type = if ($fileMime.ContainsKey($ext)) { $fileMime[$ext] } else { 'application/octet-stream' }
+      $res.Headers['X-Content-Type-Options'] = 'nosniff'
+      $dn = [string]$req.QueryString['dn']; if ($dn) { $dn = [IO.Path]::GetFileName($dn) -replace '[^\w\.\- ]', '_' }
+      $inline = @('.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt') -contains $ext
+      $res.Headers['Content-Disposition'] = ($(if ($inline) { 'inline' } else { 'attachment' }) + $(if ($dn) { "; filename=""$dn""" } else { '' }))
+      Send-Bytes $res 200 ([IO.File]::ReadAllBytes($full)) $type
     }
     else {
       $rel = [Uri]::UnescapeDataString($path.TrimStart('/'))

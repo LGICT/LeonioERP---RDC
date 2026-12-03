@@ -1,0 +1,4 @@
+# Attachments are company documents: they stay on this PC, not on GitHub
+data/files/
+# Automatic hourly backups of the data files
+data/backups/
