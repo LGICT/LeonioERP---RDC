@@ -199,7 +199,7 @@ function ersFromPR(pr) {
   const co = pr.company;
   return { ...ersNewReq('purchase'), id: pr.id, no: pr.no, status: pr.status, company: co, date: pr.date, location: pr.location || '', neededBy: pr.needDate || '', purpose: pr.purpose || '',
     dept: pr.dept || '', priority: pr.priority || 'Normal', equipment: pr.equipment || '', requestedBy: pr.requestedBy || pr.createdBy, createdBy: pr.createdBy, approvals: pr.approvals || [], history: pr.history || [],
-    lines: (pr.lines || []).filter(l => l.type === 'Item').map(l => ({ item: l.no, description: l.description, uom: l.uom, category: (itemOf(l.no, co) || {}).category, qty: l.qty, estCost: num(l.unitCost), account: l.budgetAcc || ersBuyAcc(co, l.no), issuedQty: 0, issuedValue: 0, purchase: false })) };
+    lines: (pr.lines || []).filter(l => l.type === 'Item').map(l => ({ item: l.no, description: l.description, uom: l.uom, category: (itemOf(l.no, co) || {}).category, qty: l.qty, estCost: num(l.unitCost), account: l.budgetAcc || ersBuyAcc(co, l.no), issuedQty: 0, issuedValue: 0, purchase: false, brand: l.brand || '', specs: l.specs || '' })) };
 }
 function ersKind(kind) {
   if (ERQ.kind === kind) return;
@@ -256,7 +256,8 @@ function ersLinesHtml() {
   const d = ERQ, co = d.company;
   if (!d.lines.length) return '<p class="muted" style="margin:0">No items yet. Search above or use quick add.</p>';
   return `<div class="tbl-wrap"><table class="grid"><thead><tr><th>#</th><th>Item</th><th class="num">Available</th><th>Qty</th><th>Unit</th><th class="num">Est. Unit Cost</th><th class="num">Total</th><th></th></tr></thead><tbody>
-  ${d.lines.map((l, i) => { const q = ersStock(co, l.item, d.location); return `<tr><td>${i + 1}</td><td><div class="item-cell">${ersThumb(l.item, co)}<div class="t"><b>${esc(l.description)}</b><span class="small muted">${esc(l.item)} · ${esc(ersCatName(l.category, co))}</span></div></div></td>
+  ${d.lines.map((l, i) => { const q = ersStock(co, l.item, d.location); return `<tr><td>${i + 1}</td><td><div class="item-cell">${ersThumb(l.item, co)}<div class="t"><b>${esc(l.description)}</b><span class="small muted">${esc(l.item)} · ${esc(ersCatName(l.category, co))}</span>
+      <span style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap"><input class="small" style="width:130px;padding:3px 6px" placeholder="Preferred brand" aria-label="Preferred brand" value="${esc(l.brand || '')}" onchange="ERQ.lines[${i}].brand=this.value.trim()"><input class="small" style="flex:1;min-width:150px;padding:3px 6px" placeholder="Specifications, part no., model" aria-label="Specifications" value="${esc(l.specs || '')}" onchange="ERQ.lines[${i}].specs=this.value.trim()"></span></div></div></td>
     <td class="num">${(itemOf(l.item, co) || {}).type === 'Inventory' ? `${ersStockHtml(q, num(l.qty))} <span class="small muted">${esc(l.uom)}</span>` : '<span class="small muted">non-stock</span>'}</td>
     <td><span class="stepper"><button type="button" aria-label="Less" onclick="ersQty(${i},-1)">−</button><input value="${qtyf(l.qty)}" aria-label="Quantity" onchange="ersQty(${i},0,this.value)"><button type="button" aria-label="More" onclick="ersQty(${i},1)">+</button></span></td>
     <td>${esc(l.uom)}</td><td class="num">${money(l.estCost)}</td><td class="num"><b>${money(num(l.qty) * num(l.estCost))}</b></td><td><button class="x" title="Remove" onclick="ersDel(${i})">🗑</button></td></tr>`; }).join('')}
@@ -309,7 +310,7 @@ function ersSavePR(d, submit) {
   if (!pr) { pr = newDoc('PR'); pr.id = uid(); pr.no = nextNo('PR', d.company); pr.createdBy = curUser().id; pr.createdAt = new Date().toISOString(); pr.history = []; DB.docs.push(pr); ersHist(pr, 'Draft saved'); }
   Object.assign(pr, { company: d.company, date: today(), location: d.location, needDate: d.neededBy, purpose: d.purpose, dims: clone(d.dims), requestedBy: d.requestedBy, dept: d.dept,
     priority: d.priority, equipment: d.equipment, ersOrigin: true });
-  pr.lines = d.lines.map(l => { const x = { type: 'Item', no: l.item, qty: num(l.qty), location: d.location }; lineDefaults(pr, x); x.unitCost = num(l.estCost) || num(x.unitCost); x.budgetAcc = ersBuyAcc(d.company, l.item); return x; });
+  pr.lines = d.lines.map(l => { const x = { type: 'Item', no: l.item, qty: num(l.qty), location: d.location }; lineDefaults(pr, x); x.unitCost = num(l.estCost) || num(x.unitCost); x.budgetAcc = ersBuyAcc(d.company, l.item); if (l.brand) x.brand = l.brand; if (l.specs) x.specs = l.specs; return x; });
   if (submit) {
     const back = ['Rejected', 'Returned'].includes(pr.status);
     pr.status = 'Draft'; validateDoc(pr); submitForApproval(pr, 'PR');
@@ -382,7 +383,7 @@ route('ersreq', id => {
       ${(d.prNos || []).length ? `<p class="small" style="margin:10px 0 0">Purchase Requisitions for shortages: ${d.prNos.map(p => { const pr = DB.docs.find(x => x.type === 'PR' && x.no === p && x.company === co); return pr ? `<a href="#/doc/PR/${pr.id}">${esc(p)}</a>` : esc(p); }).join(', ')}</p>` : ''}</div>
     <div class="card"><div class="lines-head"><h3 style="margin:0">Items</h3>${sc ? '<span class="small muted">Adjust approved quantities, or tick "Buy" for items to purchase instead.</span>' : rel ? '<span class="small muted">Enter the quantity handed over now.</span>' : ''}</div>
     <div class="tbl-wrap"><table class="grid"><thead><tr><th>#</th><th>Item</th><th class="num">In stock</th><th class="num">Requested</th><th class="num">Issued</th>${sc ? '<th>Approved qty</th><th>Buy</th>' : ''}${rel ? '<th>Release now</th>' : ''}<th class="num">Est. Cost</th><th class="num">Total</th></tr></thead><tbody>
-    ${d.lines.map((l, i) => { const q = ersStock(co, l.item, d.location), rem = ersRemain(l); return `<tr><td>${i + 1}</td><td><div class="item-cell">${ersThumb(l.item, co, 'sm')}<div class="t"><b>${esc(l.description)}</b><span class="small muted">${esc(l.item)} · ${esc(l.uom)}${l.purchase ? ' · <span class="badge s-ordered">To purchase</span>' : ''}</span></div></div></td>
+    ${d.lines.map((l, i) => { const q = ersStock(co, l.item, d.location), rem = ersRemain(l); return `<tr><td>${i + 1}</td><td><div class="item-cell">${ersThumb(l.item, co, 'sm')}<div class="t"><b>${esc(l.description)}</b><span class="small muted">${esc(l.item)} · ${esc(l.uom)}${l.purchase ? ' · <span class="badge s-ordered">To purchase</span>' : ''}</span>${l.brand || l.specs ? `<span class="small">${l.brand ? 'Brand: ' + esc(l.brand) : ''}${l.brand && l.specs ? ' · ' : ''}${esc(l.specs || '')}</span>` : ''}</div></div></td>
       <td class="num">${ersStockHtml(q, rem)}</td><td class="num">${qtyf(l.qty)}</td><td class="num">${qtyf(l.issuedQty)}</td>
       ${sc ? `<td><input class="num" style="width:90px;padding:5px 8px;border:1px solid #d5dce8;border-radius:8px" id="sq_${i}" value="${qtyf(l.qty)}"></td><td><input type="checkbox" id="sb_${i}" ${l.purchase ? 'checked' : ''} aria-label="Buy instead"></td>` : ''}
       ${rel ? `<td>${l.purchase || rem <= 0 ? '<span class="muted small">—</span>' : `<input class="num" style="width:90px;padding:5px 8px;border:1px solid #d5dce8;border-radius:8px" id="rq_${i}" value="${qtyf(Math.max(0, Math.min(rem, q)))}">`}</td>` : ''}
