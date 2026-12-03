@@ -21,7 +21,7 @@ function bkSales(co, from, to) {
     const c = customerOf(d.customer, co) || { name: d.customerName || d.customer }, sg = d.type === 'SCM' ? -1 : 1, R = bkRate(d);
     let vatable = 0, zero = 0, vat = 0; for (const l of d.lines || []) { const x = lineCalc(d, l); if (x.pct > 0) vatable += x.base; else zero += x.base; vat += x.vat; }
     const net = r2(vatable + zero), gross = r2(net + vat);
-    return { date: d.date, type: d.type, id: d.id, no: d.no, party: c.name || d.customer, partyNo: d.customer, tin: c.tin || '', gross: sg * gross, disc: 0, vat: sg * r2(vat), vatable: sg * r2(vatable), zero: sg * r2(zero), net: sg * net, cur: d.currency || 'PHP', php: r2(sg * gross * R) };
+    return { date: d.date, type: d.type, id: d.id, no: d.birNo || d.no, party: c.name || d.customer, partyNo: d.customer, tin: c.tin || '', gross: sg * gross, disc: 0, vat: sg * r2(vat), vatable: sg * r2(vatable), zero: sg * r2(zero), net: sg * net, cur: d.currency || 'PHP', php: r2(sg * gross * R) };
   });
 }
 function bkPurch(co, from, to) {
